@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: show-parameters
+expected_outcome: |
+  A parameter drawing labels dimensions with the .scad variable names. A table lists each variable with its value and meaning. Wall and floor thickness are each shown as a named dimension. The reply explains how to change a value and redraw.

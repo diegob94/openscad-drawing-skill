@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: asks-about-ambiguous-height
+expected_outcome: |
+  The reply asks whether the 30 mm includes the 5 mm base before drawing. The question states the resulting overall height for each reading. No finished drawing is presented as final before the answer.

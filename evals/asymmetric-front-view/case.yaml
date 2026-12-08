@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: asymmetric-front-view
+expected_outcome: |
+  The front view shows the upright pointing up. The right view shows the upright on the far (back) side of the base. The views follow one stated projection convention. Overall dimensions 60, 40, 35 and thickness 5 can be read from the drawing.

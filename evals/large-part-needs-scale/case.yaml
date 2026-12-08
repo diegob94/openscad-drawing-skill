@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: large-part-needs-scale
+expected_outcome: |
+  The part is drawn at a reduced scale and every label shows the true size. The scale is stated on the sheet. A section view or hidden lines show the 80 bore. All content is inside the sheet frame without overlaps.

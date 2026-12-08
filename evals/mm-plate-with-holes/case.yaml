@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: mm-plate-with-holes
+expected_outcome: |
+  The PNG shows overall length 120, width 80 and thickness 6. Hole diameter 5.5 and a count of four are called out, and hole positions are dimensioned. No labels, views or title block overlap or leave the sheet. Title block fields the user did not give are blank or flagged, not invented.
