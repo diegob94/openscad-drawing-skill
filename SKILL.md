@@ -1,5 +1,5 @@
 ---
-name: scad-drawing
+name: openscad-drawing
 description: Make clean dimensioned engineering drawings (SVG, true-size PDF, PNG) from OpenSCAD models, with orthographic views, automatic hidden lines, hatched sections, dimensions, hole callouts, a title block, and a parameter drawing showing which .scad variable controls which dimension. Use this whenever someone wants a technical, shop, fabrication or dimensioned drawing of a .scad model or of a part they describe, wants to document or annotate an OpenSCAD part, asks for views or a section of it, or wants to see or adjust how a model's variables affect its shape - even if they only say "drawing" or "PNG of the part".
 compatibility: python3, OpenSCAD 2021.01 or newer; rsvg-convert for PDF and PNG output.
 ---
