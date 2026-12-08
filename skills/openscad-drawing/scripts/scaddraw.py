@@ -81,7 +81,9 @@ def _read_stl(path):
 def _assignments(source):
     """(name, comment, start, end) of the value in each assignment outside every module and block."""
     # blank out block comments and strings without moving anything
-    blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    def blank(m):  # a string keeps its quotes, so that a string value still has an extent
+        text = m.group(0)
+        return f'"{"_" * (len(text) - 2)}"' if text[0] == '"' else re.sub(r"[^\n]", " ", text)
     masked = re.sub(r'/\*.*?\*/|"(\\.|[^"\\\n])*"', blank, source, flags=re.S)
     depth, parens, offset = 0, 0, 0
     for line, original in zip(masked.splitlines(True), source.splitlines(True)):
@@ -101,6 +103,31 @@ def _top_level_variables(source):
     return list({name: comment for name, comment, _, _ in _assignments(source)}.items())
 
 
+_NUMBER = r"[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?"
+_LITERAL = re.compile(rf'true|false|"(\\.|[^"\\])*"|{_NUMBER}|\[\s*{_NUMBER}(\s*,\s*{_NUMBER}){{0,3}}\s*\]')
+_WIDGET = re.compile(rf"\[.*\]|{_NUMBER}")
+
+
+def _input_parameters(source):
+    """{name: description} of what the OpenSCAD Customizer would show: literal values assigned
+    before the first "{" and outside /* [Hidden] */ sections."""
+    blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    code = re.sub(r'/\*.*?\*/|//[^\n]*|"(\\.|[^"\\\n])*"', blank, source, flags=re.S)
+    limit = code.find("{") if "{" in code else len(source)
+    tabs = [(m.start(), m.group(1)) for m in re.finditer(r"^[ \t]*/\*\s*\[(.*?)\]\s*\*/", source, re.M)]
+    found = {}
+    for name, trailing, start, end in _assignments(source):
+        tab = next((t for at, t in reversed(tabs) if at < start), "")
+        if start > limit or tab.strip() == "Hidden" or not _LITERAL.fullmatch(source[start:end].strip()):
+            continue
+        above = source[:source.rfind("\n", 0, start) + 1].splitlines()
+        if above and above[-1].startswith("//"):
+            found[name] = above[-1][2:].strip()
+        else:  # files that do not follow the Customizer layout describe the value after it
+            found[name] = "" if _WIDGET.fullmatch(trailing) else trailing
+    return found
+
+
 def _override(source, values):
     for name, _, start, end in reversed(list(_assignments(source))):
         if name in values:
@@ -110,6 +137,12 @@ def _override(source, values):
 
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
         ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+
+def _input_name(var, inputs):
+    """The input parameter that var is, as "name" or "name[i]"; None for anything computed."""
+    m = re.fullmatch(r"\s*([A-Za-z_]\w*)\s*(\[\s*\d+\s*\])?\s*", var or "")
+    return m.group(1) if m and m.group(1) in inputs else None
 
 
 def _evaluate(expression, params):
@@ -153,6 +186,7 @@ class Model:
         self.stl = Path(self.tmp.name) / "model.stl"
         source = scad.read_text()
         self.variables = _top_level_variables(source)
+        self.inputs = _input_parameters(source)
         overrides = {**(set or {}), **_command_line_overrides()}
         unknown = [n for n in overrides if n not in dict(self.variables)]
         if unknown:
@@ -196,8 +230,7 @@ class Model:
                 value = json.loads(m.group(2))
             except ValueError:
                 continue
-            if not isinstance(value, str):
-                values[m.group(1)] = value
+            values[m.group(1)] = value
         return values
 
     def cut(self, normal, offset):
@@ -363,8 +396,8 @@ class View:
         if name not in VIEWS:
             raise ValueError(f"view must be one of {', '.join(VIEWS)}")
         self.name, self.label = name, label
-        self.params, self.shown = model.params, set()
-        self.comments = dict(model.variables)
+        self.params = model.params
+        self.inputs = model.inputs
         r, u, n = VIEWS[name]
         self.su = sum(r)  # sign of screen right against the model axis
         self.sv = sum(u)
@@ -398,11 +431,10 @@ class View:
         return (p[0] * self.su, p[1] * self.sv)
 
     def _named(self, var, value):
-        """Check that var really is this size, and note which parameters are now on the drawing."""
+        """Check that var really is this size."""
         actual = _evaluate(var, self.params)
         if not isinstance(actual, (int, float)) or abs(abs(actual) - value) > 1e-3 * max(1, value):
             raise ValueError(f"var={var!r} is {actual}, but the {self.name} view annotation measures {fmt(value)}")
-        self.shown.update(re.findall(r"[A-Za-z_]\w*", var))
 
     def dim_h(self, a, b, side="bottom", level=None, text=None, prefix="", suffix="", ref=False, var=None):
         """Horizontal distance between points a and b, dimensioned above or below the view."""
@@ -637,16 +669,22 @@ class Sheet:
             return
         values, comments = {}, {}
         for v in self.views:
-            values.update(v.params)
-            comments.update({n: "" for n in v.params})
-        for v in self.views:
-            comments.update(v.comments)
-        shown = {n for v in self.views for n in v.shown}
+            comments.update(v.inputs)
+            values.update({n: v.params[n] for n in v.inputs if n in v.params})
+        shown = {_input_name(item["var"], v.inputs) for v in self.views for item in v.dims + v.leaders}
         show = lambda x: fmt(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else json.dumps(x)
         self.table = [(n, show(values[n]), comments[n], n in shown) for n in values]
         wide = lambda i, head: max(text_width(t, 2.5) for t in [head] + [str(row[i]) for row in self.table]) + 4
         self.columns = [wide(0, "PARAMETER"), wide(1, "VALUE"), min(70, wide(2, "MEANING"))]
         self.table_w = sum(self.columns)
+
+    def _keep_input_annotations(self):
+        """Take off every annotation that is not an input parameter; return what restores them."""
+        saved = [(v, v.dims, v.leaders) for v in self.views]
+        for v in self.views:
+            v.dims = [d for d in v.dims if _input_name(d["var"], v.inputs)]
+            v.leaders = [d for d in v.leaders if _input_name(d["var"], v.inputs)]
+        return saved
 
     def _fit_parameter_sheet(self, clean_scale):
         """This sheet is for reading on screen, so use bigger paper before a smaller scale."""
@@ -685,16 +723,18 @@ class Sheet:
 
     def save(self, stem, params=False):
         """Write STEM.svg, and STEM.pdf and STEM.png when rsvg-convert is installed.
-        params=True labels every dimension that has var= with its parameter name and adds a table
-        of the model's parameters. Prints and returns layout problems."""
+        params=True keeps only the dimensions whose var= is an input parameter, labels them with its
+        name and adds a table of the input parameters. Prints and returns layout problems."""
         if not self.views:
             raise ValueError("call arrange() first")
         original = (self.size, self.w, self.h)
+        saved = []
         self._set_mode(False)
         self._arrange()
         if params:
             clean_scale = self.scale
             self._set_mode(True)
+            saved = self._keep_input_annotations()
             self._fit_parameter_sheet(clean_scale)
             missing = [row[0] for row in self.table if not row[3]]
             if missing:
@@ -715,6 +755,8 @@ class Sheet:
             for ld in v.leaders:
                 self._draw_leader(c, v, ld)
         problems = self._check(c)
+        for v, dims, leaders in saved:
+            v.dims, v.leaders = dims, leaders
         used_size = self.size
         svg = Path(f"{stem}.svg")
         svg.write_text(c.svg(), encoding="utf-8")
