@@ -914,12 +914,12 @@ class _Canvas:
     def chain(self, a, b, width=0.18):
         """Centre line that starts and ends on a long dash, whatever its length."""
         length = math.dist(a, b)
-        if length < 14:
-            self.line(a, b, width)
-            return
         short, gap = 1.0, 1.2
         n = max(1, round((length - 7) / (7 + short + 2 * gap)))
         long = (length - n * (short + 2 * gap)) / (n + 1)
+        if long < 0.6:  # too short to show a dash-dot pattern at all
+            self.line(a, b, width)
+            return
         at = lambda t: (a[0] + (b[0] - a[0]) * t / length, a[1] + (b[1] - a[1]) * t / length)
         t = 0
         for i in range(n + 1):
